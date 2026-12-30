@@ -64,7 +64,6 @@ bool Settings::load() {
     pick(source, j["source"], { "ai", "quick" });
     check = j["check"].truth(check); offer = j["offer"].truth(offer);
     mic = j["mic"].str();
-    volume = std::max(0, std::min(100, j["volume"].num(volume)));
     if (!j["model"].str().empty()) model = j["model"].str();
     const Json& a = j["anchor"];
     if (a.type == Json::Object) {
@@ -79,7 +78,7 @@ void Settings::save() const {
     l.set("shape", look.shape).set("open", look.open).set("glass", look.glass).set("tint", look.tint)
         .set("accent", look.accent).set("size", look.size).set("opacity", look.opacity).set("shots", look.shots);
     a.set("h", anchor.h).set("v", anchor.v).set("x", anchor.x).set("y", anchor.y);
-    j.set("look", l).set("pinned", pinned).set("model", model).set("unload", unload).set("source", source).set("check", check).set("offer", offer).set("mic", mic).set("volume", volume);
+    j.set("look", l).set("pinned", pinned).set("model", model).set("unload", unload).set("source", source).set("check", check).set("offer", offer).set("mic", mic);
     if (anchor.known) j.set("anchor", a);
     writeFile(dataFile(L"settings.json"), j.dump());
 }

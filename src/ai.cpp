@@ -56,7 +56,7 @@ static std::string request(const std::string& mood, const Taste& t, const std::v
 static std::string first(const Json& j, std::initializer_list<const char*> keys) { for (auto k : keys) if (!j[k].str().empty()) return j[k].str(); return ""; }
 
 // Fills in `out` and returns true, or says why not in out.notice and out.fix
-static bool fromAi(Now& out, const Taste& t, const Settings& set, net::Cancel* cancel, std::string& cover) {
+static bool fromAi(Now& out, const Taste& t, const Settings& set, net::Cancel* cancel, std::vector<std::string>& albums) {
     std::vector<std::string> invented;
     std::string body; bool strict = true, got = false;
     out.fix = Retry; out.notice = "The AI's answer didn't make sense, so this is a quick pick.";
@@ -77,10 +77,10 @@ static bool fromAi(Now& out, const Taste& t, const Settings& set, net::Cancel* c
         music::Found f;
         if (set.check) f = music::look(s.title, s.artist, cancel);
         if (f.known && !f.real) { if (!got) out.notice = "The AI suggested songs that couldn't be found, so this is a quick pick."; invented.push_back(s.id()); continue; }
-        if (f.real) { s.title = f.title; s.artist = f.artist; if (!f.genre.empty()) s.genre = f.genre; }
+        if (f.real) { s.title = f.title; s.artist = f.artist; }
         bool again = has(t.disliked, s.id()) || has(t.recent, s.id());
         if (got && again) continue;
-        out.song = s; out.link = f.link; out.preview = f.preview; cover = f.cover; got = true;
+        out.song = s; albums = f.albums; got = true;
         if (!again) break; // a repeat: ask again, but settle for it in the end
     }
     if (set.unload == "0") {
@@ -91,9 +91,8 @@ static bool fromAi(Now& out, const Taste& t, const Settings& set, net::Cancel* c
     return got;
 }
 
-static void dress(Now& out, const std::string& cover, net::Cancel* cancel) { // adds the picture, and drops links that are not what they should be
-    if (out.link.compare(0, 8, "https://")) out.link.clear();
-    if (!cover.empty() && !cancel->stopped) { std::string file = music::cover(cover, cancel); if (!file.empty()) out.cover = std::make_shared<std::string>(std::move(file)); }
+static void dress(Now& out, const std::vector<std::string>& albums, net::Cancel* cancel) { // adds the picture
+    if (!albums.empty() && !cancel->stopped) { std::string file = music::cover(albums, cancel, out.link); if (!file.empty()) out.cover = std::make_shared<std::string>(std::move(file)); }
 }
 static Now find(const std::string& mood, net::Cancel* cancel, bool wait) {
     Now out; out.mood = mood; out.state = Done;
@@ -101,19 +100,19 @@ static Now find(const std::string& mood, net::Cancel* cancel, bool wait) {
     Settings set; Taste t; int up;
     { std::lock_guard<std::mutex> l(lock); t = taste; set = settings; up = reach; }
     if (set.source == "ai" && (up < 0 || (!up && !ollamaApp().empty()))) up = lookNow(); // it may have been started since
-    std::string cover;
-    if (set.source == "ai" && up) out.viaAi = fromAi(out, t, set, cancel, cover);
+    std::vector<std::string> albums;
+    if (set.source == "ai" && up) out.viaAi = fromAi(out, t, set, cancel, albums);
     else if (set.source == "ai") {
         if (ollamaApp().empty()) out.fix = SetUp; else { out.notice = "Ollama isn't running, so this is a quick pick."; out.fix = StartOllama; }
     }
     if (!out.viaAi && !cancel->stopped) {
-        out.song = picks::pick(mood, t);
-        if (set.check) { // these are all real, so this is only for the cover and the link
+        out.song = picks::pick(mood, t); out.song.genre.clear();
+        if (set.check) { // these are all real, so this is only for the cover and the genre
             music::Found f = music::look(out.song.title, out.song.artist, cancel);
-            if (f.real) { out.link = f.link; out.preview = f.preview; cover = f.cover; if (!f.genre.empty()) out.song.genre = f.genre; }
+            albums = f.albums; out.song.genre = f.genre;
         }
     }
-    dress(out, cover, cancel);
+    dress(out, albums, cancel);
     return out;
 }
 // Words that mean someone may be thinking of hurting themselves. A song is the wrong answer
@@ -164,12 +163,12 @@ void show(const std::vector<Song>& songs, bool hummed) {
     std::thread([=] {
         Now r; r.state = Done; r.hummed = hummed; r.song = songs[0]; r.others.assign(songs.begin() + 1, songs.end());
         bool check; { std::lock_guard<std::mutex> l(lock); check = settings.check; }
-        std::string cover;
+        std::vector<std::string> albums;
         if (check) {
             music::Found f = music::look(r.song.title, r.song.artist, mine.get());
-            if (f.real) { r.link = f.link; r.preview = f.preview; r.song.genre = f.genre; cover = f.cover; if (hummed) { r.song.title = f.title; r.song.artist = f.artist; } }
+            albums = f.albums; r.song.genre = f.genre; if (f.real && hummed) { r.song.title = f.title; r.song.artist = f.artist; }
         }
-        dress(r, cover, mine.get());
+        dress(r, albums, mine.get());
         {
             std::lock_guard<std::mutex> l(lock);
             if (current != mine) return;

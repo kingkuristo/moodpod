@@ -7,7 +7,7 @@ void Cancel::stop() {
     stopped = true;
     if (request) { WinHttpCloseHandle(request); request = nullptr; }
 }
-int get(const Ask& a, std::string& body) {
+static int once(const Ask& a, std::string& body, std::wstring& moved) {
     body.clear();
     wchar_t host[256] = L"", path[2048] = L"";
     URL_COMPONENTS u{}; u.dwStructSize = sizeof u; u.lpszHostName = host; u.dwHostNameLength = 256; u.lpszUrlPath = path; u.dwUrlPathLength = 2048;
@@ -15,9 +15,10 @@ int get(const Ask& a, std::string& body) {
     bool local = !wcscmp(host, L"127.0.0.1"), tls = u.nScheme == INTERNET_SCHEME_HTTPS;
     if (!tls && !local) return 0; // nothing travels the internet in the open
     int status = 0;
-    HINTERNET s = WinHttpOpen(L"MoodPod/1.0", local ? WINHTTP_ACCESS_TYPE_NO_PROXY : WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, nullptr, nullptr, 0), c = nullptr, r = nullptr;
+    HINTERNET s = WinHttpOpen(L"MoodPod/1.0.1 ( https://github.com/kingkuristo/moodpod )", local ? WINHTTP_ACCESS_TYPE_NO_PROXY : WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, nullptr, nullptr, 0), c = nullptr, r = nullptr;
     if (s) { WinHttpSetTimeouts(s, 5000, 5000, 10000, a.wait); c = WinHttpConnect(s, host, u.nPort, 0); }
     if (c) r = WinHttpOpenRequest(c, a.post ? L"POST" : L"GET", path, nullptr, nullptr, nullptr, tls ? WINHTTP_FLAG_SECURE : 0);
+    if (r) { DWORD never = WINHTTP_OPTION_REDIRECT_POLICY_NEVER; WinHttpSetOption(r, WINHTTP_OPTION_REDIRECT_POLICY, &never, sizeof never); } // get() follows them
     if (r && a.cancel) {
         std::lock_guard<std::mutex> l(a.cancel->lock);
         if (a.cancel->stopped) { WinHttpCloseHandle(r); r = nullptr; } else a.cancel->request = r;
@@ -36,6 +37,8 @@ int get(const Ask& a, std::string& body) {
             else { body.append(part, 0, n); wanted = body.size() < a.most; }
         }
         if (ok && wanted && (!total || got == total)) status = int(code);
+        wchar_t to[2048] = L""; DWORD tn = sizeof to;
+        if (code >= 301 && code <= 308 && WinHttpQueryHeaders(r, WINHTTP_QUERY_LOCATION, nullptr, to, &tn, nullptr)) moved = to;
     }
     if (r) {
         if (!a.cancel) WinHttpCloseHandle(r);
@@ -44,6 +47,19 @@ int get(const Ask& a, std::string& body) {
     if (c) WinHttpCloseHandle(c);
     if (s) WinHttpCloseHandle(s);
     return status;
+}
+int get(const Ask& a, std::string& body) { // follows redirects itself: always over HTTPS, even when a site points to its plain address
+    Ask q = a; int status = 0;
+    for (int i = 0; i < 8; i++) {
+        std::wstring moved; status = once(q, body, moved);
+        if (moved.empty() || (q.cancel && q.cancel->stopped)) return status;
+        size_t host = q.url.find(L"://");
+        if (!moved.compare(0, 2, L"//")) moved = q.url.substr(0, host + 1) + moved;
+        else if (moved[0] == L'/') moved = q.url.substr(0, q.url.find(L'/', host + 3)) + moved;
+        if (!moved.compare(0, 7, L"http://") && moved.compare(7, 9, L"127.0.0.1")) moved.insert(4, L"s");
+        q.url = moved; q.post = nullptr;
+    }
+    return 0;
 }
 std::string encoded(const std::string& s) {
     std::string r; char t[4];

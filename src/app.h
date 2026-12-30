@@ -7,7 +7,7 @@
 #include "json.h"
 
 #define APP_NAME L"MoodPod"
-enum { WM_AI = WM_APP + 1, WM_TRAY, WM_SHOW_ISLAND, WM_PLAY_END, WM_PLAY_READY, WM_KEY_SAVED };
+enum { WM_AI = WM_APP + 1, WM_TRAY, WM_SHOW_ISLAND, WM_KEY_SAVED };
 
 std::wstring wide(const std::string& s);
 std::string narrow(const std::wstring& s);
@@ -28,7 +28,6 @@ struct Settings {
     std::string model = "llama3.2", unload = "1m"; // unload: how long the model stays in memory after a song
     std::string source = "ai";       // "ai" when it is ready, or always "quick"
     std::string mic;                 // the chosen microphone, or empty for the one Windows uses
-    int volume = 40;                 // of previews, 0 to 100
     bool check = true, offer = true; // look songs up online; mention that AI can be set up
     bool load(); // false the very first time
     void save() const;
@@ -44,9 +43,9 @@ struct Taste { // each list is kept short, oldest first
 namespace net { struct Cancel; }
 namespace ai { struct Song { std::string title, artist, genre, reason; float score = 0; std::string id() const { return artist + " - " + title; } }; }
 namespace music {
-struct Found { bool known = false, real = false; std::string title, artist, genre, link, cover, preview; }; // known: the catalogue answered
+struct Found { bool known = false, real = false; std::string title, artist, genre; std::vector<std::string> albums; }; // known: MusicBrainz answered. albums: where a cover may be, best first
 Found look(const std::string& title, const std::string& artist, net::Cancel* cancel);
-std::string cover(const std::string& url, net::Cancel* cancel); // the picture file, or empty
+std::string cover(const std::vector<std::string>& albums, net::Cancel* cancel, std::string& page); // the picture file, or empty, and the page about its album
 bool same(const ai::Song& a, const ai::Song& b);
 }
 
@@ -54,7 +53,7 @@ namespace ai {
 enum State { Idle, Busy, Done };
 enum Fix { None, SetUp, StartOllama, Retry }; // what could make the next answer better
 struct Now {
-    State state = Idle; Song song; std::string mood, link, preview, notice; Fix fix = None;
+    State state = Idle; Song song; std::string mood, link, notice; Fix fix = None;
     bool viaAi = false; int verdict = 0; // verdict: 1 liked, -1 disliked
     std::shared_ptr<std::string> cover;  // a picture file
     bool hummed = false, care = false;   // care: someone may be in danger, so there is no song
@@ -127,7 +126,6 @@ inline Now now() { return Now(); }
 #endif
 }
 
-namespace play { bool start(HWND notify, const std::string& url); bool ready(WPARAM w); void setVolume(); void tidy(); enum { TIDY = 77 }; void stop(); bool playing(); }
 
 #ifdef MOODPOD_HUM
 void openKeys(HWND owner);

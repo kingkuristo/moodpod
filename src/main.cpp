@@ -186,7 +186,7 @@ static std::wstring pillText(const ai::Now& n) {
 static SizeF pillSize(const ai::Now& n) { return SizeF(12 + 21 + 9 + ceilf(measure(pillText(n), 13, true).Width) + 18, 40); }
 static void drawPill(Graphics& g, const Theme& t, const ai::Now& n) {
     bool lit = n.state == ai::Busy || n.state == ai::Done, light = settings.look.tint == "light";
-    bars(g, 12, 10, lit && !light ? t.lamp : t.ink, n.state == ai::Busy || play::playing());
+    bars(g, 12, 10, lit && !light ? t.lamp : t.ink, n.state == ai::Busy);
     std::wstring s = pillText(n);
     RectF m = measure(s, 13, true);
     text(g, s, 13, true, RectF(42, 20 - m.Height / 2, ceilf(m.Width) + 10, m.Height + 2), t.ink);
@@ -205,7 +205,6 @@ static const std::vector<Row> rows = {
     { L"Size", "size", { { "s", L"Small" }, { "m", L"Medium" }, { "l", L"Large" } } },
     { L"Songs from", "source", { { "ai", L"AI" }, { "quick", L"Quick picks" } } },
     { L"Free RAM", "unload", { { "0", L"At once" }, { "1m", L"1 min" }, { "5m", L"5 min" } } },
-    { L"Volume", "volume", {} },
     { L"Position", "position", {} },
 };
 static std::string current(const std::string& k) {
@@ -214,18 +213,18 @@ static std::string current(const std::string& k) {
         : k == "size" ? l.size : k == "shots" ? (l.shots ? "1" : "0") : k == "unload" ? settings.unload : k == "source" ? settings.source : settings.anchor.v + "-" + settings.anchor.h;
 }
 struct Slider { int* value; int low, high; };
-static bool isSlider(const std::string& k) { return k == "opacity" || k == "volume"; }
-static Slider slider(const std::string& k) { if (k == "volume") return { &settings.volume, 0, 100 }; return { &settings.look.opacity, 15, 95 }; }
+static bool isSlider(const std::string& k) { return k == "opacity"; }
+static Slider slider(const std::string&) { return { &settings.look.opacity, 15, 95 }; }
 static float rowHeight(const Row& r) {
     std::string k = r.key;
-    return (k == "open" && settings.look.shape == "panel") || (k == "unload" && settings.source != "ai") || (k == "shots" && settings.look.glass != "frosted") ? 0 : k == "opacity" || k == "volume" ? 33.f : k == "position" ? 62.f : k == "accent" ? 38.f : 44.f;
+    return (k == "open" && settings.look.shape == "panel") || (k == "unload" && settings.source != "ai") || (k == "shots" && settings.look.glass != "frosted") ? 0 : k == "opacity" ? 33.f : k == "position" ? 62.f : k == "accent" ? 38.f : 44.f;
 }
 static float workHeight(); // room on this screen, in units
 static void lit(Graphics& g, const Theme& t, RectF c, float rad, float angle) { // a "switched on" surface
     GraphicsPath p; rounded(p, c, rad); LinearGradientBrush b(RectF(c.X, c.Y - 1, c.Width, c.Height + 2), Color(255, 255, 255, 255), t.lamp, angle); g.FillPath(&b, &p);
 }
 static float wrapped(Graphics* g, const std::wstring& s, float size, bool bold, float x, float y, float w, int lines, Color c) { // returns its height
-    float one = measure(L"Ag", size, bold).Height, h = min(measure(s, size, bold, w).Height, one * lines + .5f);
+    float one = measure(L"Ag", size, bold).Height, h = min(measure(s, size, bold, w - 5).Height, one * lines + .5f); // measured a little narrower: at other display scales, lines can break earlier
     if (g) text(*g, s, size, bold, RectF(x, y, w, h + 1), c, Left, true);
     return h;
 }
@@ -249,6 +248,13 @@ static Bitmap* cover(const ai::Now& n) { // the album cover, unpacked once per s
     }
     s->Release();
     return art.get();
+}
+static void drawnCover(Graphics& g, GraphicsPath& p, RectF c, const ai::Song& s) { // a picture of its own for a song without a cover; the same song always looks the same
+    static const DWORD pairs[][2] = { { 0x5B6BD6, 0x9A5FC4 }, { 0x2F8F9D, 0x3B5BA5 }, { 0xC4607A, 0x6B4BA0 }, { 0xD0854A, 0xA8466B }, { 0x3F8F6B, 0x2C6488 }, { 0x7A6BC8, 0xC4688F } };
+    unsigned h = 5381; for (unsigned char k : s.id()) h = h * 33 + k;
+    LinearGradientBrush b(RectF(c.X, c.Y - 1, c.Width, c.Height + 2), rgba(pairs[h % 6][0], 1), rgba(pairs[h % 6][1], 1), 55.f); g.FillPath(&b, &p);
+    SolidBrush w(Color(225, 255, 255, 255));
+    for (int i = 0; i < 5; i++) { float tall = 12.f + (h >> (i * 4 + 3) & 15) * 2.2f; GraphicsPath r; rounded(r, RectF(c.X + 18 + i * 9.5f, c.Y + 40 - tall / 2, 5.5f, tall), 2.7f); g.FillPath(&w, &r); }
 }
 static void card(Graphics& g, const Theme& t, float y, float h) { GraphicsPath p; rounded(p, RectF(16, y, W - 32, h), 20); SolidBrush b(t.fill); g.FillPath(&b, &p); Pen e(t.edge2, 1); g.DrawPath(&e, &p); }
 static float songCard(Graphics* g, const Theme& t, const ai::Now& n, float y) {
@@ -278,37 +284,29 @@ static float songCard(Graphics* g, const Theme& t, const ai::Now& n, float y) {
             at += 40;
         } else {
             Bitmap* art = cover(n);
-            float tx = in, tw = iw, start = at;
-            if (art) {
-                tx += 92; tw -= 92;
-                if (d) { // the cover plays the preview, or opens the song's page
-                    RectF c(in, at, 80, 80); GraphicsPath p; rounded(p, c, 12); GraphicsState st = d->Save();
-                    TextureBrush b(art, WrapModeClamp); b.TranslateTransform(c.X, c.Y); b.ScaleTransform(.5f, .5f); d->FillPath(&b, &p); d->Restore(st);
-                    Pen e(hot == "cover" ? t.ink : t.edge2, hot == "cover" ? 1.5f : 1.f); d->DrawPath(&e, &p);
-                    if (!n.preview.empty()) {
-                        SolidBrush dark(Color(hot == "cover" || play::playing() ? 190 : 140, 0, 0, 0)), white(Color(255, 255, 255, 255)); d->FillEllipse(&dark, c.X + 24, c.Y + 24, 32.f, 32.f);
-                        if (play::playing()) { d->FillRectangle(&white, c.X + 34.5f, c.Y + 34, 4.f, 12.f); d->FillRectangle(&white, c.X + 41.5f, c.Y + 34, 4.f, 12.f); }
-                        else { PointF q[] = { { c.X + 36, c.Y + 33 }, { c.X + 36, c.Y + 47 }, { c.X + 47.5f, c.Y + 40 } }; d->FillPolygon(&white, q, 3); }
-                    }
-                    if (!n.link.empty() || !n.preview.empty()) hits.push_back({ c, "cover" });
-                }
+            float tx = in + 92, tw = iw - 92, start = at;
+            if (d) {
+                RectF c(in, at, 80, 80); GraphicsPath p; rounded(p, c, 12);
+                if (art) { TextureBrush b(art, WrapModeClamp); b.TranslateTransform(c.X, c.Y); b.ScaleTransform(.5f, .5f); d->FillPath(&b, &p); if (!n.link.empty()) hits.push_back({ c, "cover" }); }
+                else drawnCover(*d, p, c, n.song);
+                bool over = art && hot == "cover"; Pen e(over ? t.ink : t.edge2, over ? 1.5f : 1.f); d->DrawPath(&e, &p);
             }
-            at += wrapped(d, wide(n.song.title), art ? 16.f : 18.f, true, tx, at, tw, 2, t.ink) + 1;
+            at += wrapped(d, wide(n.song.title), 16, true, tx, at, tw, 2, t.ink) + 1;
             at += wrapped(d, wide(n.song.artist), 13, false, tx, at, tw, 1, t.soft);
-            std::wstring genre = n.viaAi || !n.link.empty() ? wide(n.song.genre) : L"";
+            std::wstring genre = wide(n.song.genre);
             if (!genre.empty()) {
                 if (d) { note8(*d, tx, at + 5, t.soft); text(*d, genre, 12, false, RectF(tx + 14, at + 4, tw - 14, 18), t.soft); }
                 at += 21;
             }
-            if (art) at = max(at, start + 80);
+            at = max(at, start + 80);
             at += 9;
-            std::wstring why = n.hummed ? (n.song.score > 0 && n.song.score < .7f ? L"A possible match for your tune. Listen to check." : L"This sounds like your tune.") : wide(n.song.reason);
+            std::wstring why = n.hummed ? (n.song.score > 0 && n.song.score < .7f ? L"A possible match for your tune." : L"This sounds like your tune.") : wide(n.song.reason);
             if (!why.empty()) at += wrapped(d, why, 12.5f, false, in, at, iw, 3, t.soft) + 12;
             if (d) {
-                int count = n.link.empty() ? 2 : 3; float each = (iw - 8 * (count - 1)) / count, third = (iw - 16) / 3;
-                const wchar_t* name[] = { L"Spotify", count == 3 ? L"YouTube" : L"YouTube Music", L"Apple Music" }; const char* to[] = { "spotify", "youtube", "apple" };
-                for (int i = 0; i < count; i++) {
-                    RectF c(in + i * (each + 8), at, each, 38);
+                float third = (iw - 16) / 3;
+                const wchar_t* name[] = { L"Spotify", L"YouTube", L"Apple Music" }; const char* to[] = { "spotify", "youtube", "apple" };
+                for (int i = 0; i < 3; i++) {
+                    RectF c(in + i * (third + 8), at, third, 38);
                     if (i == 0) { lit(*d, t, c, 19, 20); hits.push_back({ c, to[i] }); } else button(*d, t, c, to[i]);
                     text(*d, name[i], 13, true, c, i ? t.ink : t.onLamp, Center);
                 }
@@ -892,13 +890,13 @@ static bool pointerInside() { POINT p; GetCursorPos(&p); RECT r = glassRect(); r
 static void leaveSoon(UINT ms = 450) { SetTimer(win, T_LEAVE, ms, nullptr); }
 static void setVisible(bool yes) {
     visible = yes;
-    if (yes) { checkAnchor(); retarget(false); ShowWindow(win, SW_SHOWNOACTIVATE); render(); } else { stopTyping(); hum::stop(); play::stop(); ShowWindow(win, SW_HIDE); }
+    if (yes) { checkAnchor(); retarget(false); ShowWindow(win, SW_SHOWNOACTIVATE); render(); } else { stopTyping(); hum::stop(); ShowWindow(win, SW_HIDE); }
 }
 
 // ---------- actions ----------
 static void ask(const std::string& mood, bool wait = false) {
     if (mood.empty()) return;
-    stopTyping(); scroll = 0; view = Songs; play::stop();
+    stopTyping(); scroll = 0; view = Songs;
     ai::ask(mood, wait);
 }
 static void askTyped() {
@@ -906,10 +904,11 @@ static void askTyped() {
     if (a != std::wstring::npos) ask(narrow(typed.substr(a, b - a + 1)));
 }
 static bool launch(const std::wstring& what) { return INT_PTR(ShellExecuteW(nullptr, L"open", what.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32; }
-static void listen(bool spotify) {
+static void listen(const std::string& where) {
     ai::Now n = ai::now();
     std::wstring q = wide(net::encoded(n.song.artist + " " + n.song.title));
-    if (!spotify) launch(L"https://music.youtube.com/search?q=" + q);
+    if (where == "youtube") launch(L"https://music.youtube.com/search?q=" + q);
+    else if (where == "apple") launch(L"https://music.apple.com/search?term=" + q);
     else if (!launch(L"spotify:search:" + q)) launch(L"https://open.spotify.com/search/" + q); // no Spotify app
 }
 static bool humBusy() { auto s = hum::now().step; return view == Humming && (s == hum::Listening || s == hum::Matching); }
@@ -920,15 +919,8 @@ static void show(View v) {
     if ((v == Setup && setup::working(setup::now())) || humMoving()) SetTimer(win, T_PULSE, 50, nullptr);
     retarget(true); render();
 }
-static void startHum() { play::stop(); if (hum::ready()) hum::start(win); else hum::check(win); show(Humming); }
+static void startHum() { if (hum::ready()) hum::start(win); else hum::check(win); show(Humming); }
 static void micMenu();
-static void preview() {
-    ai::Now n = ai::now();
-    if (play::playing()) play::stop();
-    else if (!n.preview.empty() && play::start(win, n.preview)) SetTimer(win, T_PULSE, 50, nullptr);
-    else if (!n.link.empty()) launch(wide(n.link)); // no preview, or no player: the song's own page
-    render();
-}
 static void startOllama() {
     std::wstring app = ai::ollamaApp();
     if (app.empty() || !launch(app)) return show(Setup);
@@ -949,7 +941,7 @@ static void changeLook(const std::string& k, const std::string& v) {
 static void slideTo(float x) { // x in panel units
     Slider o = slider(pressed);
     for (auto& h : hits) if (h.id == pressed) *o.value = int(roundf(o.low + (o.high - o.low) * min(1.f, max(0.f, (x - h.r.X - 8) / (h.r.Width - 16)))));
-    play::setVolume(); render();
+    render();
 }
 static bool autostart(int change = -1) {
     HKEY k; bool on = false; wchar_t path[MAX_PATH]; GetModuleFileNameW(nullptr, path, MAX_PATH);
@@ -1029,10 +1021,9 @@ static void activate(const std::string& id) {
     if (k == "go") return askTyped();
     if (k == "another") { ai::Now n = ai::now(); return n.hummed ? startHum() : ask(n.mood.empty() ? moods[0].text : n.mood); }
     if (k == "cancel") return ai::cancel();
-    if (k == "spotify" || k == "youtube") return listen(k == "spotify");
+    if (k == "spotify" || k == "youtube" || k == "apple") return listen(k);
     if (k == "love" || k == "nope") return ai::judge(k == "love" ? 1 : -1);
-    if (k == "apple") { launch(wide(ai::now().link)); return; }
-    if (k == "cover") return preview();
+    if (k == "cover") { launch(wide(ai::now().link)); return; } // the album, on MusicBrainz
     if (k == "loved") return show(Loved);
     if (k == "hum") return startHum();
     if (k == "humdone") return hum::finish();
@@ -1043,8 +1034,8 @@ static void activate(const std::string& id) {
     if (k == "micsettings") { launch(L"ms-settings:privacy-microphone"); return; }
     if (k == "support") { launch(L"https://findahelpline.com"); return; }
     if (k == "clear") { typed.clear(); caret = 0; allSelected = false; return ai::clear(); }
-    if (k == "other") { auto n = ai::now(); size_t i = atoi(v.c_str()); if (i >= n.others.size()) return; std::vector<ai::Song> l = { n.others[i] }; ai::Song first = n.song; for (size_t j = 0; j < n.others.size(); j++) if (j != i) l.push_back(n.others[j]); l.insert(l.begin() + 1, first); play::stop(); return ai::show(l, true); }
-    if (k == "song" || k == "unlove") { auto l = ai::loved(); size_t i = atoi(v.c_str()); if (i >= l.size()) return; if (k == "unlove") return ai::unlove(l[i].id()); play::stop(); show(Songs); return ai::show({ l[i] }, false); }
+    if (k == "other") { auto n = ai::now(); size_t i = atoi(v.c_str()); if (i >= n.others.size()) return; std::vector<ai::Song> l = { n.others[i] }; ai::Song first = n.song; for (size_t j = 0; j < n.others.size(); j++) if (j != i) l.push_back(n.others[j]); l.insert(l.begin() + 1, first); return ai::show(l, true); }
+    if (k == "song" || k == "unlove") { auto l = ai::loved(); size_t i = atoi(v.c_str()); if (i >= l.size()) return; if (k == "unlove") return ai::unlove(l[i].id()); show(Songs); return ai::show({ l[i] }, false); }
     if (k == "startollama") return startOllama();
     if (k == "setup") return show(Setup);
     if (k == "back") return show(Songs);
@@ -1140,11 +1131,10 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
 #endif
     switch (m) {
     case WM_TIMER:
-        if (w == play::TIDY) { KillTimer(h, w); if (!play::playing()) play::tidy(); }
-        else if (w == T_ANIM) { if (animating) step(); else KillTimer(h, T_ANIM); }
+        if (w == T_ANIM) { if (animating) step(); else KillTimer(h, T_ANIM); }
         else if (w == T_OPEN) { KillTimer(h, T_OPEN); if (pointerInside() && !drag.down) setOpen(true); }
         else if (w == T_LEAVE) { if (inMenu || drag.down || typing || keysOpen() || (isOpen && humBusy()) || (ai::now().state == ai::Busy && GetForegroundWindow() == h)) return 0; KillTimer(h, T_LEAVE); if ((view != Customise || !isOpen) && !pointerInside()) setOpen(false); }
-        else if (w == T_PULSE) { bool moving = play::playing() || (isOpen && ((view == Setup && setup::working(setup::now())) || humMoving())); if (ai::now().state != ai::Busy && !moving) KillTimer(h, T_PULSE); if (!animating) render(); }
+        else if (w == T_PULSE) { bool moving = (isOpen && ((view == Setup && setup::working(setup::now())) || humMoving())); if (ai::now().state != ai::Busy && !moving) KillTimer(h, T_PULSE); if (!animating) render(); }
         else if (w == T_CARET) { caretOn = !caretOn; if (!animating) render(); }
         else if (w == T_GLASS && visible && !animating && !drag.moving) {
             glassTimer(); hide(true); bool changed = grabFrost(glassRect());
@@ -1152,8 +1142,6 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             if (changed) render();
         }
         return 0;
-    case WM_PLAY_READY: if (play::ready(w)) return 0; w = 1; [[fallthrough]]; // it cannot be played, so open its page
-    case WM_PLAY_END: play::stop(); if (w) { ai::Now n = ai::now(); if (!n.link.empty()) launch(wide(n.link)); } render(); return 0;
     case WM_KEY_SAVED: if (!visible) setVisible(true); setOpen(true); startHum(); return 0;
     case WM_AI: {
         if (view == Humming && hum::now().step == hum::Found) show(Songs);
@@ -1225,7 +1213,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (hits.empty()) return 0;
         int n = int(hits.size()), at = -1;
         for (int i = 0; i < n; i++) if (hits[i].id == focusKey) at = i;
-        if (isSlider(focusKey) && (w == VK_LEFT || w == VK_RIGHT)) { Slider o = slider(focusKey); *o.value = min(o.high, max(o.low, *o.value + (w == VK_RIGHT ? 5 : -5))); play::setVolume(); settings.save(); render(); return 0; }
+        if (isSlider(focusKey) && (w == VK_LEFT || w == VK_RIGHT)) { Slider o = slider(focusKey); *o.value = min(o.high, max(o.low, *o.value + (w == VK_RIGHT ? 5 : -5))); settings.save(); render(); return 0; }
         if (w == VK_TAB || w == VK_RIGHT || w == VK_LEFT) {
             bool back = w == VK_LEFT || (w == VK_TAB && GetKeyState(VK_SHIFT) < 0);
             focusKey = hits[at < 0 ? (back ? n - 1 : 0) : (at + (back ? n - 1 : 1)) % n].id; render();
@@ -1249,7 +1237,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         startTyping(); allSelected = !typed.empty(); render(); return 0;
     case WM_TRAY: if (l == WM_LBUTTONUP) setVisible(!visible); else if (l == WM_RBUTTONUP) mainMenu(); return 0;
     case WM_DISPLAYCHANGE: case WM_DPICHANGED: case WM_SETTINGCHANGE: checkAnchor(); retarget(false); render(); return 0;
-    case WM_DESTROY: hum::stop(); play::stop(); trayIcon(NIM_DELETE); PostQuitMessage(0); return 0;
+    case WM_DESTROY: hum::stop(); trayIcon(NIM_DELETE); PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(h, m, w, l);
 }
@@ -1262,7 +1250,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     }
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     ULONG_PTR token; GdiplusStartupInput start; GdiplusStartup(&token, &start, nullptr);
-    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED); // the preview player needs it
     bool known = settings.load();
 
     WNDCLASSW c{}; c.lpfnWndProc = proc; c.hInstance = inst; c.lpszClassName = L"MoodPodIsland"; c.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1));
@@ -1273,7 +1260,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     trayIcon(NIM_ADD);
     RegisterHotKey(win, 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'M');
     checkAnchor(); applyGlass();
-    ai::start(win); ai::refresh(); play::tidy();
+    ai::start(win); ai::refresh();
     isOpen = settings.look.shape == "panel";
     setVisible(true);
     if (!known) { settings.save(); setOpen(true); leaveSoon(20000); } // the first time, show what it does
