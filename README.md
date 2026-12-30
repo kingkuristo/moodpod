@@ -10,8 +10,7 @@ It rests as a small pill and opens when you point at it:
 
 - **Works straight away.** One small file. No account, no key and nothing else to install.
 - **Your own words.** Choose a mood or type one, in English or Malay.
-- **Play it anywhere.** Open the song in Spotify, YouTube or Apple Music with one click.
-- **Real songs, real covers.** Each song the AI suggests is looked up in an open music encyclopedia before you see it.
+- **Listen first.** Play a 30-second preview, then open the song in Spotify, YouTube or Apple Music.
 - **Learns your taste.** It avoids repeats and songs you turned down, and keeps the ones you love.
 - **Optional AI.** It runs on your own PC, free, and sets itself up in one click.
 - **Yours to style.** Clear or frosted glass, five colours, three sizes, any position.
@@ -21,7 +20,7 @@ It rests as a small pill and opens when you point at it:
 
 ## Before you start
 
-You need a PC with 64-bit Windows 10 (version 1703 or later) or Windows 11. An internet connection gives you album covers, and lets you open songs.
+You need a PC with 64-bit Windows 10 (version 1703 or later) or Windows 11. An internet connection gives you covers and previews.
 
 For the optional AI, you also need Windows 10 version 22H2 or later, 9 GB of free space and, ideally, 8 GB of memory or more.
 
@@ -37,7 +36,8 @@ The island opens at the top left of your screen, then rests as a pill.
 
 1. Point at the pill, or press **Ctrl+Alt+M**.
 2. Choose **Chill**, **Hype**, **Down** or **Cozy**. Or type how you feel, such as *tired after work* or *hujan dan kopi*, and press **Enter**.
-3. Choose **Spotify**, **YouTube** or **Apple Music** to play the song.
+3. Click the album cover to hear a preview.
+4. Choose **Spotify**, **YouTube** or **Apple Music** to play the song.
 
 Not quite right? **Another** finds a different song for the same mood.
 
@@ -70,7 +70,7 @@ The first song after a break takes longer, while the AI loads.
 |---|---|
 | Open the island | Point at it. It closes when you move away |
 | Open it ready to type | Press **Ctrl+Alt+M** |
-| Read about the album | Click its cover. It opens on MusicBrainz |
+| Hear or stop a preview | Click the album cover |
 | Keep a song | **Love it** |
 | Never get a song again | **Not it** |
 | Move the island | Drag it. It settles near edges and the middle |
@@ -97,12 +97,13 @@ Choose the sliders button at the top.
 | **Screenshots** | Appears with **Frosted**. **Show** lets the island appear in screenshots, and updates the blur once a second. **Hide** keeps it out of them, and the blur is smoother |
 | **Songs from** | AI when it is ready, or always quick picks |
 | **Free RAM** | How soon the AI leaves memory after a song. Sooner frees memory, but the next song takes longer |
+| **Volume** | How loud previews are |
 
 ## Fix a problem
 
 | Problem | What to do |
 |---|---|
-| A drawn picture instead of the album cover | Check your internet connection, and that **⋯ > Check songs and show covers online** is ticked. Some albums have no cover in the archive |
+| No cover or preview | Check your internet connection, and that **⋯ > Check songs and show covers online** is ticked. Some songs have no preview |
 | "Ollama isn't running" | Choose **Start it** |
 | "The AI model isn't downloaded yet" | Choose **Set up**. If you use other models, pick one under **⋯ > AI model** |
 | "Ollama had a problem", with a line about memory | Close other apps, or choose a smaller model such as `llama3.2:1b` under **⋯ > AI model**. To get it, run `ollama pull llama3.2:1b` |
@@ -120,7 +121,7 @@ Choose the sliders button at the top.
 ## Your data
 
 - **Moods** are never sent anywhere. The AI runs on your PC.
-- **Song titles and artists** go to [MusicBrainz](https://musicbrainz.org), to check that a song exists, and the album's cover comes from the [Cover Art Archive](https://coverartarchive.org). To turn this off, untick **⋯ > Check songs and show covers online**.
+- **Song titles and artists** go to Apple's music search, to check that a song exists and to get its cover and preview. To turn this off, untick **⋯ > Check songs and show covers online**.
 - **Settings, loved songs and recent songs** are in `%APPDATA%\MoodPodIsland`.
 - **Your microphone** is never used.
 
@@ -141,8 +142,9 @@ cmake --build build
 | `src/main.cpp` | The island: drawing, animation, mouse and keyboard |
 | `src/ai.cpp` | Finds a song with Ollama, or falls back to a quick pick |
 | `src/picks.cpp` | The quick picks and their mood words |
-| `src/music.cpp` | Looks songs up in MusicBrainz and gets their covers |
+| `src/music.cpp` | Looks songs up, with covers and previews |
 | `src/setup.cpp` | One-click AI setup |
+| `src/play.cpp` | Plays previews |
 | `src/settings.cpp`, `src/net.cpp`, `src/json.h` | Saved settings, web requests and JSON |
 | `src/hum.cpp`, `src/keys.cpp` | Experimental: humming inside the app, with your own ACRCloud key. Left out unless you add `-DHUMMING=ON` |
 
@@ -152,10 +154,8 @@ To add a quick pick, add its artist and title to a mood in `src/picks.cpp`.
 
 ## Credits
 
-Song details come from [MusicBrainz](https://musicbrainz.org), an open music encyclopedia. Covers come from the [Cover Art Archive](https://coverartarchive.org), a project of MusicBrainz and the Internet Archive. Thank you to everyone who contributes to them.
+Song details, covers and previews come from Apple's iTunes Search API. The covers in the pictures above are placeholders.
 
-Covers belong to their artists and labels. MoodPod shows a small one to identify the song, keeps no copies and is free. If you own a cover and don't want it shown, please open an issue. The covers in the pictures above are placeholders.
-
-MoodPod is an independent project. It is not made or endorsed by MusicBrainz, the Internet Archive, Ollama, Spotify, YouTube, Apple or AHA Music.
+MoodPod is an independent project. It is not made or endorsed by Apple, Ollama, Spotify, YouTube or AHA Music.
 
 [MIT License](LICENSE)

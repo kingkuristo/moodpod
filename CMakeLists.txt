@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(MoodPod VERSION 1.0.1 LANGUAGES CXX RC)
+project(MoodPod VERSION 1.0.0 LANGUAGES CXX RC)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(NOT CMAKE_BUILD_TYPE)
@@ -12,7 +12,7 @@ add_compile_definitions(UNICODE _UNICODE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A0
 add_compile_options(-Os -Wall -Wextra -Wno-missing-field-initializers -ffunction-sections -fdata-sections)
 add_link_options(-static -s -Wl,--gc-sections)
 
-add_executable(MoodPod WIN32 src/main.cpp src/ai.cpp src/picks.cpp src/music.cpp src/setup.cpp src/net.cpp src/settings.cpp src/app.rc)
+add_executable(MoodPod WIN32 src/main.cpp src/ai.cpp src/picks.cpp src/music.cpp src/setup.cpp src/play.cpp src/net.cpp src/settings.cpp src/app.rc)
 target_link_options(MoodPod PRIVATE -municode)
 target_link_libraries(MoodPod winhttp wintrust crypt32 bcrypt uuid gdiplus shcore dwmapi shell32 ole32 gdi32 user32 advapi32)
 if(HUMMING)
