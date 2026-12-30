@@ -1,0 +1,30 @@
+# Builds every change. Pushing a tag such as v1.0.0 also publishes a release.
+name: Build
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y cmake g++-mingw-w64-x86-64
+      - run: cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=mingw.cmake && cmake --build build
+      - run: cd build && sha256sum MoodPod.exe | tee MoodPod.exe.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MoodPod
+          path: build/MoodPod.exe*
+      - if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          # The release may already exist if it was made on the website
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" build/MoodPod.exe build/MoodPod.exe.sha256 --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
