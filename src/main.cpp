@@ -16,7 +16,7 @@ using std::max; using std::min;
 using namespace Gdiplus;
 
 enum { T_ANIM = 1, T_OPEN, T_LEAVE, T_PULSE, T_GLASS, T_CARET };
-enum { M_TOGGLE = 1, M_CUSTOMISE, M_PINNED, M_AUTOSTART, M_FORGET, M_CHECK, M_SETUP, M_KEY, M_HUM, M_QUIT, M_MODEL = 100, M_MIC = 300 };
+enum { M_TOGGLE = 1, M_CUSTOMISE, M_PINNED, M_AUTOSTART, M_FORGET, M_CHECK, M_SETUP, M_KEY, M_HUM, M_TOGETHER, M_QUIT, M_MODEL = 100, M_MIC = 300 };
 static const float PAD = 14; // clear space around the glass, for its shadow
 static const float W = 342;  // width of the open panel
 
@@ -617,7 +617,7 @@ static void drawPanel(Graphics& g, const Theme& t, const ai::Now& n, SizeF size)
     if (view != Songs) text(g, view == Setup ? L"AI" : view == Humming ? L"Hum a tune" : view == Loved ? L"Songs you love" : L"Customise", 18, true, RectF(20, 22, r - 26, 32), t.ink);
     else {
         text(g, L"MoodPod", 18, true, RectF(20, 13, r - 26, 32), t.ink);
-        text(g, settings.source == "ai" && ai::ready() ? wide(settings.model) + L" on this PC" : L"Quick picks", 12.5f, false, RectF(20, 37, r - 24, 18), t.soft);
+        text(g, settings.source == "ai" && (ai::ready() || (settings.together && !ai::running() && !ai::ollamaApp().empty())) ? wide(settings.model) + L" on this PC" : L"Quick picks", 12.5f, false, RectF(20, 37, r - 24, 18), t.soft);
     }
     // Everything below the top bar scrolls inside its own area
     float foot = note.empty() ? 0 : 12 + ceilf(measure(wide(note), 12, false, w - 40).Height), top = 70, bottom = size.Height - 16 - foot;
@@ -931,7 +931,7 @@ static void preview() {
 }
 static void startOllama() {
     std::wstring app = ai::ollamaApp();
-    if (app.empty() || !launch(app)) return show(Setup);
+    if (app.empty() || !(settings.together ? ai::wakeOllama() : launch(app))) return show(Setup);
     ask(ai::now().mood, true);
 }
 static void changeLook(const std::string& k, const std::string& v) {
@@ -990,6 +990,7 @@ static void pickModel(int r, const std::vector<ai::Model>& list) {
     settings.source = "ai"; settings.save();
     retarget(true); render();
 }
+static void trayIcon(DWORD what);
 static void micMenu() {
     auto v = hum::mics(); std::string now = hum::micName(); std::vector<Item> items; bool marked = false;
     for (size_t i = 0; i < v.size(); i++) { bool on = !marked && v[i] == now; marked = marked || on; items.push_back({ int(M_MIC + i), wide(v[i]), on }); }
@@ -1004,6 +1005,7 @@ static void mainMenu() {
         { M_CHECK, L"Check songs and show covers online", settings.check },
         { M_PINNED, L"Keep on top", settings.pinned }, { M_AUTOSTART, L"Start with Windows", starts }, { 0, L"" }, { M_QUIT, L"Quit" } });
     if (ai::ready()) DeleteMenu(m, M_SETUP, MF_BYCOMMAND);
+    if (!ai::ollamaApp().empty()) InsertMenuW(m, M_AUTOSTART, MF_BYCOMMAND | MF_STRING | (settings.together ? MF_CHECKED : 0), M_TOGETHER, L"Start and quit Ollama with MoodPod");
     if (!hum::on) InsertMenuW(m, M_FORGET, MF_BYCOMMAND | MF_STRING, M_HUM, L"Find a song by humming (website)");
     if (hum::ready()) InsertMenuW(m, M_FORGET, MF_BYCOMMAND | MF_STRING, M_KEY, L"Remove my humming key");
     if (!list.empty()) InsertMenuW(m, 2, MF_BYPOSITION | MF_POPUP, UINT_PTR(menuOf(modelItems(list))), L"AI model"); // destroyed with its parent
@@ -1018,7 +1020,13 @@ static void mainMenu() {
     case M_FORGET: inMenu = true; if (MessageBoxW(win, L"Forget every song you loved, rejected or were given?", APP_NAME, MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2) == IDOK) ai::forgetTaste(); inMenu = false; leaveSoon(); break;
     case M_PINNED: settings.pinned = !settings.pinned; settings.save(); SetWindowPos(win, settings.pinned ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); break;
     case M_AUTOSTART: autostart(!starts); break;
-    case M_QUIT: DestroyWindow(win); break;
+    case M_TOGETHER: settings.together = !settings.together; settings.save(); render(); break;
+    case M_QUIT: {
+        bool busy = setup::working(setup::now()); ai::cancel();
+        ShowWindow(win, SW_HIDE); trayIcon(NIM_DELETE);
+        if (settings.together && !busy) ai::quitOllama();
+        DestroyWindow(win); break;
+    }
     default: pickModel(r, list);
     }
 }
@@ -1134,6 +1142,8 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         char id[64] = ""; if (FILE* f = fopen(getenv("MP_PRESS"), "r")) { if (!fgets(id, 64, f)) id[0] = 0; fclose(f); }
         if (!isOpen) setOpen(true);
         KillTimer(h, T_LEAVE);
+        if (!strcmp(id, "quit")) { if (settings.together) ai::quitOllama(); DestroyWindow(h); return 1; }
+        if (!strcmp(id, "together")) { settings.together = !settings.together; settings.save(); return 1; }
         for (auto& i : hits) if (i.id == id) { activate(id); return 1; }
         return 0;
     }

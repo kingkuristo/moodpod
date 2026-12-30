@@ -122,10 +122,10 @@ static std::string learn(net::Cancel* mine, const std::string& model) { // Ollam
     if (!line.empty()) read();
     return done ? "" : error.empty() ? "The AI model's download stopped. Try again, and it carries on from there." : "The AI model couldn't be downloaded: " + error.substr(0, 120);
 }
-static std::string all(net::Cancel* mine, const Plan& p) {
+static std::string all(net::Cancel* mine, const Plan& p, bool& installed) {
     if (!ai::lookNow()) {
         int wait = 0;
-        if (ai::ollamaApp().empty()) { wait = 8; std::string e = install(mine); if (!e.empty()) return e; }
+        if (ai::ollamaApp().empty()) { wait = 8; std::string e = install(mine); if (!e.empty()) return e; installed = true; }
         put(mine, Starting);
         bool up = false;
         for (int i = 0; i < 90 && !up && !mine->stopped; i++) { // the installer usually starts it by itself
@@ -146,11 +146,12 @@ void start(HWND notify) {
     PostMessageW(window, WM_AI, 0, 0);
     Plan p = plan();
     std::thread([=] {
-        std::string e = all(mine.get(), p);
+        bool installed = false;
+        std::string e = all(mine.get(), p, installed);
         if (e.empty()) {
             std::lock_guard<std::mutex> l(lock);
             if (current != mine) return;
-            settings.model = p.model; settings.source = "ai"; settings.save();
+            settings.model = p.model; settings.source = "ai"; if (installed) settings.together = true; settings.save(); // it is only here for MoodPod
         }
         ai::lookNow();
         put(mine.get(), e.empty() ? Finished : Broken, 0, 0, e);

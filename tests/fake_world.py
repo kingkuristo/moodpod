@@ -4,6 +4,7 @@ Set MP_PORT=11999 and MP_WEB=11998 for the app. $WORK holds the switches:
   up         Ollama is running while this file exists
   model      the chosen model is installed while this file exists
   hum        what the pretend ACRCloud answers: match, weak, none or limit (its key is id/s3cret)
+  other      another app has its own model loaded in Ollama
   offline    the internet is down while this file exists
   installer  what the pretend OllamaSetup.exe contains"""
 import base64, hashlib, hmac, http.server, io, json, math, os, re, struct, threading, time, urllib.parse, wave
@@ -66,7 +67,7 @@ class Web(H):
             except OSError: log("installer download stopped by the app")
 class Ollama(H):
     def models(self): return ([{"name": "llama3.2:latest", "size": 2019393189}] if have("model") else []) + [{"name": "nomic-embed-text:latest", "size": 1}]
-    def do_GET(self): self.send(200, {"models": self.models()} if "tags" in self.path else {"version": "0"})
+    def do_GET(self): self.send(200, {"models": self.models()} if "tags" in self.path else {"models": [{"name": n} for n in (["llama3.2:latest"] + (["other:7b"] if have("other") else []))]} if "ps" in self.path else {"version": "0"})
     def do_POST(self):
         global count, tries
         q = json.loads(self.rfile.read(int(self.headers["Content-Length"]))); mode = open(os.path.join(work, "mode")).read().strip()

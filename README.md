@@ -62,6 +62,8 @@ The first song after a break takes longer, while the AI loads.
 
 **Already use Ollama?** MoodPod finds it by itself. It uses `llama3.2` unless you choose another model under **⋯ > AI model**.
 
+**To have Ollama close with MoodPod,** tick **⋯ > Start and quit Ollama with MoodPod**. It then starts when you ask for a song and closes when you choose **Quit**. It stays open if another app has a different model loaded. This is already ticked if MoodPod installed Ollama for you.
+
 **If the AI can't answer,** you get a quick pick instead, with a note saying why. Songs the AI makes up are caught, because each one is looked up first.
 
 ## Everyday use

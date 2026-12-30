@@ -29,6 +29,7 @@ struct Settings {
     std::string source = "ai";       // "ai" when it is ready, or always "quick"
     std::string mic;                 // the chosen microphone, or empty for the one Windows uses
     int volume = 40;                 // of previews, 0 to 100
+    bool together = false;           // Ollama starts when a song needs it, and quits with MoodPod
     bool check = true, offer = true; // look songs up online; mention that AI can be set up
     bool load(); // false the very first time
     void save() const;
@@ -79,6 +80,8 @@ int running();                    // 1 yes, 0 no, -1 not known yet
 bool ready();                     // Ollama is running and has the chosen model
 bool sameModel(const std::string& a, const std::string& b);
 std::wstring server();
+bool wakeOllama();                // starts it without a window; false when it is not installed
+void quitOllama();                // unless another app is using it
 std::wstring ollamaApp();         // where it is installed, or empty
 }
 

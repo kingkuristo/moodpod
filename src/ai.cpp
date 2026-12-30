@@ -2,6 +2,7 @@
 // otherwise from the built-in quick picks. There is always an answer.
 #include "app.h"
 #include "net.h"
+#include <tlhelp32.h>
 #include <algorithm>
 #include <mutex>
 #include <thread>
@@ -27,6 +28,34 @@ std::wstring ollamaApp() {
     wchar_t path[MAX_PATH] = L"";
     ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\Programs\\Ollama\\ollama app.exe", path, MAX_PATH);
     return GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES ? L"" : path;
+}
+bool sameModel(const std::string& a, const std::string& b);
+static std::wstring ollamaFolder() { std::wstring a = ollamaApp(); return a.empty() ? L"" : a.substr(0, a.find_last_of(L'\\') + 1); }
+bool wakeOllama() {
+    std::wstring folder = ollamaFolder(), line = L"\"" + folder + L"ollama.exe\" serve";
+    if (folder.empty()) return false;
+    STARTUPINFOW s{}; s.cb = sizeof s; PROCESS_INFORMATION p{};
+    if (!CreateProcessW((folder + L"ollama.exe").c_str(), &line[0], nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, folder.c_str(), &s, &p)) return false;
+    CloseHandle(p.hThread); CloseHandle(p.hProcess);
+    return true;
+}
+void quitOllama() {
+    std::wstring folder = ollamaFolder();
+    if (folder.empty()) return;
+    std::string body; Json j; net::Ask q; q.url = server() + L"/api/ps"; q.wait = 2000;
+    if (net::get(q, body) == 200 && Json::parse(body, j)) for (auto& m : j["models"].a) if (!sameModel(m["name"].str(), settings.model)) return; // another app has a model of its own loaded
+    for (int round = 0; round < 3; round++) { // its tray app first, because that one starts the rest again
+        HANDLE all = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0); PROCESSENTRY32W e{}; e.dwSize = sizeof e;
+        if (all == INVALID_HANDLE_VALUE) return;
+        for (BOOL more = Process32FirstW(all, &e); more; more = Process32NextW(all, &e)) {
+            if (round == 0 && _wcsicmp(e.szExeFile, L"ollama app.exe")) continue;
+            HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE | SYNCHRONIZE, FALSE, e.th32ProcessID);
+            wchar_t path[1024] = L""; DWORD n = 1024;
+            if (p && QueryFullProcessImageNameW(p, 0, path, &n) && !_wcsnicmp(path, folder.c_str(), folder.size())) { TerminateProcess(p, 0); WaitForSingleObject(p, 1000); } // only programs in Ollama's own folder
+            if (p) CloseHandle(p);
+        }
+        CloseHandle(all);
+    }
 }
 
 static std::string lower(std::string s) { for (char& c : s) c = c >= 'A' && c <= 'Z' ? char(c + 32) : c; return s; }
@@ -101,6 +130,7 @@ static Now find(const std::string& mood, net::Cancel* cancel, bool wait) {
     Settings set; Taste t; int up;
     { std::lock_guard<std::mutex> l(lock); t = taste; set = settings; up = reach; }
     if (set.source == "ai" && (up < 0 || (!up && !ollamaApp().empty()))) up = lookNow(); // it may have been started since
+    if (set.source == "ai" && !up && set.together && wakeOllama()) for (int i = 0; i < 40 && !cancel->stopped && !(up = lookNow()); i++) Sleep(500);
     std::string cover;
     if (set.source == "ai" && up) out.viaAi = fromAi(out, t, set, cancel, cover);
     else if (set.source == "ai") {

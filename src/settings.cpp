@@ -62,6 +62,7 @@ bool Settings::load() {
     pinned = j["pinned"].truth(pinned);
     pick(unload, j["unload"], { "0", "1m", "5m" });
     pick(source, j["source"], { "ai", "quick" });
+    together = j["together"].truth(together);
     check = j["check"].truth(check); offer = j["offer"].truth(offer);
     mic = j["mic"].str();
     volume = std::max(0, std::min(100, j["volume"].num(volume)));
@@ -79,7 +80,7 @@ void Settings::save() const {
     l.set("shape", look.shape).set("open", look.open).set("glass", look.glass).set("tint", look.tint)
         .set("accent", look.accent).set("size", look.size).set("opacity", look.opacity).set("shots", look.shots);
     a.set("h", anchor.h).set("v", anchor.v).set("x", anchor.x).set("y", anchor.y);
-    j.set("look", l).set("pinned", pinned).set("model", model).set("unload", unload).set("source", source).set("check", check).set("offer", offer).set("mic", mic).set("volume", volume);
+    j.set("look", l).set("pinned", pinned).set("model", model).set("unload", unload).set("source", source).set("check", check).set("offer", offer).set("together", together).set("mic", mic).set("volume", volume);
     if (anchor.known) j.set("anchor", a);
     writeFile(dataFile(L"settings.json"), j.dump());
 }
